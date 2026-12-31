@@ -62,6 +62,9 @@ func (h *Hub) applyMove(player *Player, position int) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	if h.connections[player.conn] != player {
+		return ErrGameOver
+	}
 	if player.role != h.room.Turn {
 		return ErrWrongTurn
 	}
@@ -78,28 +81,22 @@ func (h *Hub) sendError(conn *websocket.Conn, moveErr error) error {
 	return wsjson.Write(ctx, conn, msg)
 }
 
-// EndGame tears down the current round: closes every connection, clears the
-// connection map, and resets the room to a fresh game. A single player
-// leaving ends the game for whoever's left.
-//
-// Guarded so a call with nothing left to clean up (a stale call from a
-// connection whose read loop only failed because EndGame already closed its
-// socket) is a no-op, rather than resetting a room that a later "play again"
-// reconnect may have already repopulated.
-func (h *Hub) EndGame() {
+// EndGame detaches the round before closing its sockets. A late read error
+// or heartbeat timeout from the other player cannot end a new round.
+func (h *Hub) EndGame(left *websocket.Conn) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if len(h.connections) == 0 {
+	if _, ok := h.connections[left]; !ok {
+		h.mu.Unlock()
 		return
 	}
-
-	for conn := range h.connections {
-		conn.Close(websocket.StatusNormalClosure, "opponent left")
-		delete(h.connections, conn)
-	}
-
+	round := h.connections
+	h.connections = make(map[*websocket.Conn]*Player)
 	h.room.Reset()
+	h.mu.Unlock()
+
+	for conn := range round {
+		conn.Close(websocket.StatusNormalClosure, "opponent left")
+	}
 }
 
 func (h *Hub) broadcastState() {
