@@ -39,9 +39,12 @@ func TestApplyMove(t *testing.T) {
 			}
 
 			hub := NewHub(game)
-			player := &Player{conn: nil, role: xRole}
+			player, err := hub.Join(&websocket.Conn{})
+			if err != nil {
+				t.Fatal(err)
+			}
 
-			err := hub.applyMove(player, tc.movePosition)
+			err = hub.applyMove(player, tc.movePosition)
 
 			if (err != nil) != tc.expectErr {
 				t.Fatalf("applyMove() unexpected error state: %v", err)
@@ -112,5 +115,26 @@ func TestJoin(t *testing.T) {
 				t.Fatalf("hub has %v connections, expected %v connections", conns, tc.expectedConn)
 			}
 		})
+	}
+}
+
+func TestPreviousRoundCannotAffectRejoinedPlayer(t *testing.T) {
+	hub := NewHub(NewGameState())
+	current, err := hub.Join(&websocket.Conn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The old handler can finish a read or run its deferred cleanup after
+	// the first player in the next round has already connected.
+	stale := &Player{conn: &websocket.Conn{}, role: xRole}
+	if err := hub.applyMove(stale, 2); err != ErrGameOver {
+		t.Fatalf("stale move: %v", err)
+	}
+	if err := hub.applyMove(current, 4); err != nil {
+		t.Fatal(err)
+	}
+	hub.EndGame(stale.conn)
+	if hub.connections[current.conn] != current || hub.room.Board[4] != "X" {
+		t.Fatal("late disconnect reset the new round")
 	}
 }

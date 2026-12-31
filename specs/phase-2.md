@@ -209,3 +209,5 @@ Reconnect: dropped 20 second reconnection and grace-period feature, for now a si
 Mutex: Removed mutex from `game.go` and placed in `hub.go` so every mutation goes through one lock, after `Player` was found mutating state outside it. Spreading state across `GameState` and `Player` made it difficult to reason about who could touch what.
 
 Phase 2 introduced a great deal of premature complexity that stalled deployment and feature development. Scope was cut in favor of getting a working MVP deployed that can be iterated on much faster. Will incrementally revisit features as iterations continue.
+
+Heartbeat: a dropped tab can leave a connection open at the server. Every 20 seconds the server sends a WebSocket ping and allows 10 seconds for a pong. Browsers answer without a move or JavaScript timer. A missed pong ends the round through the same read loop as an ordinary disconnect. The other player receives a normal close and can play again. Only a connection still in the current round can end it.
